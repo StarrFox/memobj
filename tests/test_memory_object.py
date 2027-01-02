@@ -1,5 +1,7 @@
 import ctypes
 
+import pytest
+
 from memobj import MemoryObject
 from memobj.property import *
 
@@ -143,3 +145,93 @@ def test_object_with_own_address(process):
 
         assert test_instance.dereffed.value == 23
         assert test_instance.other.value == 23
+
+
+def test_is_valid_default(process):
+    test_value = ctypes.c_int32(23)
+    test_address = ctypes.addressof(test_value)
+
+    class Test(MemoryObject, replace=True):
+        value = SimpleData(0x0, format_string="i")
+
+    test_instance = Test(address=test_address, process=process)
+
+    assert test_instance.is_valid() is True
+    assert test_instance.base_address == test_address
+    assert test_instance.value == 23
+
+
+def test_is_valid_called_on_base_address_and_properties(process):
+    test_values = (ctypes.c_int32 * 2)(23, 24)
+    test_address = ctypes.addressof(test_values)
+    valid = True
+    valid_calls = 0
+
+    class Child(MemoryObject, replace=True):
+        value = SimpleData(0x0, format_string="i")
+
+    class Test(MemoryObject, replace=True):
+        value = SimpleData(0x0, format_string="i")
+        child = Child(0x4)
+
+        def is_valid(self) -> bool:
+            nonlocal valid_calls
+            valid_calls += 1
+            return valid
+
+    test_instance = Test(address=test_address, process=process)
+
+    assert test_instance.base_address == test_address
+    assert test_instance.value == 23
+    assert test_instance.child.value == 24
+    assert valid_calls == 3
+
+    valid = False
+
+    with pytest.raises(ValueError, match="no longer valid"):
+        _ = test_instance.base_address
+
+    with pytest.raises(ValueError, match="no longer valid"):
+        _ = test_instance.value
+
+    with pytest.raises(ValueError, match="no longer valid"):
+        test_instance.value = 99
+
+    with pytest.raises(ValueError, match="no longer valid"):
+        _ = test_instance.child
+
+    assert test_values[0] == 23
+    assert valid_calls == 7
+
+
+def test_is_valid_skips_address_provider_when_invalid(process):
+    test_value = ctypes.c_int32(42)
+    test_address = ctypes.addressof(test_value)
+    valid = True
+    provider_calls = 0
+
+    def address_provider() -> int:
+        nonlocal provider_calls
+        provider_calls += 1
+        return test_address
+
+    class HookedObject(MemoryObject, replace=True):
+        value = SimpleData(0x0, format_string="i")
+
+        def is_valid(self) -> bool:
+            return valid
+
+    instance = HookedObject(address_provider=address_provider, process=process)
+
+    assert instance.value == 42
+    assert provider_calls == 1
+
+    valid = False
+
+    with pytest.raises(ValueError, match="no longer valid"):
+        _ = instance.base_address
+
+    with pytest.raises(ValueError, match="no longer valid"):
+        _ = instance.value
+
+    assert provider_calls == 1
