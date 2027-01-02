@@ -69,9 +69,21 @@ class MemoryObject(metaclass=MemoryObjectMeta):
         self._address_provider = address_provider
         self.memobj_process = process
 
+    def is_valid(self) -> bool:
+        """Check whether this MemoryObject is still valid.
+
+        Called whenever :attr:`base_address` is read. Subclasses can override
+        this method to perform custom validity checks (for example, checking
+        a flag updated by a hook).
+        """
+        return True
+
     # TODO: should this be named something else to prevent collisions with properties?
     @property
     def base_address(self) -> int:
+        if not self.is_valid():
+            raise ValueError(f"{self.__class__.__name__} is no longer valid")
+
         if self._address_provider is not None:
             return self._address_provider()
 
