@@ -1,6 +1,7 @@
+from copy import copy
 from typing import TYPE_CHECKING, Callable, Union
 
-from memobj.property import MemoryProperty, Pointer
+from memobj.property import MemoryProperty
 
 if TYPE_CHECKING:
     from .process import Process, WindowsProcess
@@ -68,9 +69,21 @@ class MemoryObject(metaclass=MemoryObjectMeta):
         self._address_provider = address_provider
         self.memobj_process = process
 
+    def is_valid(self) -> bool:
+        """Check whether this MemoryObject is still valid.
+
+        Called whenever :attr:`base_address` is read. Subclasses can override
+        this method to perform custom validity checks (for example, checking
+        a flag updated by a hook).
+        """
+        return True
+
     # TODO: should this be named something else to prevent collisions with properties?
     @property
     def base_address(self) -> int:
+        if not self.is_valid():
+            raise ValueError(f"{self.__class__.__name__} is no longer valid")
+
         if self._address_provider is not None:
             return self._address_provider()
 
@@ -108,12 +121,15 @@ class MemoryObject(metaclass=MemoryObjectMeta):
             if not isinstance(attr, MemoryObject):
                 return attr
 
-            if isinstance(self.__memory_properties__[name], Pointer):
+            # not inline (e.g. from a DereffedPointer), it already has an address
+            if getattr(type(self), name, None) is not attr and attr.memobj_process is not None:
                 return attr
 
             if attr._offset is None:
                 raise ValueError("Offset not set")
 
+            # this is so returned instance isn't overwritten
+            attr = copy(attr)
             attr._base_address = self.base_address + attr._offset
             attr.memobj_process = self.memobj_process
 
